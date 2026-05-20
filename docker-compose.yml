@@ -1,0 +1,141 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: goclaw-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-goclaw}
+      POSTGRES_USER: ${DB_USER:-goclaw_admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER:-goclaw_admin} -d ${DB_NAME:-goclaw}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - goclaw-net
+
+  goclaw:
+    image: ghcr.io/nextlevelbuilder/goclaw:latest
+    container_name: goclaw-gateway
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env.local
+    environment:
+      GOCLAW_POSTGRES_DSN: "postgresql://${DB_USER:-goclaw_admin}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-goclaw}?sslmode=disable"
+      GOCLAW_OPENAI_API_KEY: ${OPENAI_API_KEY:?OPENAI_API_KEY is required}
+      GOCLAW_OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      GOCLAW_MODEL: ${GOCLAW_MODEL:-gpt-4o}
+      GOCLAW_DEFAULT_PROVIDER: openai-compatible
+      GOCLAW_HTTP_PORT: ${GOCLAW_PORT:-18790}
+      GOCLAW_HOST: "0.0.0.0"
+      GOCLAW_TELEGRAM_TOKEN: ${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN is required}
+      GOCLAW_TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+      GOCLAW_GATEWAY_TOKEN: ${GOCLAW_GATEWAY_TOKEN:?GOCLAW_GATEWAY_TOKEN is required}
+    ports:
+      - "${GOCLAW_PORT:-18790}:${GOCLAW_PORT:-18790}"
+    volumes:
+      - ./.env.local:/app/.env.local:ro
+      - ./config.json:/app/config.json:ro
+      - ./agents/presales_architect:/app/agents/presales_architect
+      - ./skills:/app/skills:ro
+      - ./vault:/app/vault:ro
+      - ./workspace:/app/workspace
+      - ./mcp_crm_server.py:/app/mcp_crm_server.py:ro
+      - ./mcp_calendar_server.py:/app/mcp_calendar_server.py:ro
+      - ./mcp_notification_server.py:/app/mcp_notification_server.py:ro
+    networks:
+      - goclaw-net
+
+  mcp-crm:
+    image: python:3.12-slim
+    container_name: goclaw-mcp-crm
+    restart: unless-stopped
+    working_dir: /app
+    environment:
+      CRM_API_KEY: ${CRM_API_KEY:?CRM_API_KEY is required}
+      CRM_BASE_URL: ${CRM_BASE_URL:-https://mock-crm.example.com}
+      LEADS_LOG_FILE: ${LEADS_LOG_FILE:-/app/logs/leads.jsonl}
+      MCP_LOG_LEVEL: ${MCP_LOG_LEVEL:-info}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-goclaw}
+      DB_USER: ${DB_USER:-goclaw_admin}
+      DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${MCP_CRM_PORT:-8100}:8100"
+    volumes:
+      - ./mcp_crm_server.py:/app/mcp_crm_server.py:ro
+      - ./logs:/app/logs
+    command: >
+      bash -c "pip install --no-cache-dir mcp httpx asyncpg && python mcp_crm_server.py"
+    networks:
+      - goclaw-net
+
+  mcp-calendar:
+    image: python:3.12-slim
+    container_name: goclaw-mcp-calendar
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required}
+      GOOGLE_REFRESH_TOKEN: ${GOOGLE_REFRESH_TOKEN:?GOOGLE_REFRESH_TOKEN is required}
+      GOOGLE_CALENDAR_ID: ${GOOGLE_CALENDAR_ID:-primary}
+      GOOGLE_USER_EMAIL: ${GOOGLE_USER_EMAIL:?GOOGLE_USER_EMAIL is required}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-goclaw}
+      DB_USER: ${DB_USER:-goclaw_admin}
+      DB_PASSWORD: ${DB_PASSWORD}
+      MCP_LOG_LEVEL: ${MCP_LOG_LEVEL:-info}
+    ports:
+      - "${MCP_CALENDAR_PORT:-8200}:8200"
+    volumes:
+      - ./mcp_calendar_server.py:/app/mcp_calendar_server.py:ro
+    command: >
+      bash -c "pip install --no-cache-dir mcp httpx asyncpg && python mcp_calendar_server.py"
+    networks:
+      - goclaw-net
+
+  mcp-notification:
+    image: python:3.12-slim
+    container_name: goclaw-mcp-notification
+    restart: unless-stopped
+    working_dir: /app
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN is required}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-100}
+      SMTP_HOST: ${SMTP_HOST:?SMTP_HOST is required}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:?SMTP_USER is required}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?SMTP_PASSWORD is required}
+      SMTP_FROM: ${SMTP_FROM:-noreply@htlabs.xyz}
+      MCP_LOG_LEVEL: ${MCP_LOG_LEVEL:-info}
+    ports:
+      - "${MCP_NOTIFICATION_PORT:-8300}:8300"
+    volumes:
+      - ./mcp_notification_server.py:/app/mcp_notification_server.py:ro
+    command: >
+      bash -c "pip install --no-cache-dir mcp httpx && python mcp_notification_server.py"
+    networks:
+      - goclaw-net
+
+volumes:
+  pg_data:
+    driver: local
+
+networks:
+  goclaw-net:
+    driver: bridge

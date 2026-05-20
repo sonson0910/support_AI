@@ -1,0 +1,82 @@
+# ──────────────────────────────────────────────
+# .gitignore — GoClaw Pre-sales Project
+# ──────────────────────────────────────────────
+
+# Environment (NEVER COMMIT THESE)
+.env
+.env.local
+.env.*.local
+.env.production
+.env.staging
+
+# Secrets - NEVER COMMIT
+*.pem
+*.key
+*.secret
+*.credentials
+secrets.json
+secrets.yaml
+secrets/
+vault/secrets/
+
+# Local config overrides (use config.json for defaults)
+config.local.json
+config.*.json
+config.local.*
+docker-compose.override.yml
+
+# Logs
+logs/
+*.log
+*.log.*
+
+# Data files
+*.jsonl
+*.db
+*.sqlite
+*.sqlite3
+appointments.db
+
+# Build outputs
+go-claw-gateway
+*.exe
+*.dll
+*.so
+*.dylib
+bin/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.vs/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Docker volumes
+pg_data/
+localstack_data/
+*/data/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+*.backup
+
+# Credentials backup (if accidentally committed)
+*credential*
+*api_key*
+*token*
+
+# GoClaw Core Subrepository (avoid nesting)
+goclaw/
+
